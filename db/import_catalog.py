@@ -410,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("directory", type=Path, help="directory holding the five CSV files")
     ap.add_argument("--dry-run", action="store_true",
                     help="run phase one (validation) only; no database needed")
-    ap.add_argument("--database-url", default=os.environ.get("IMPORT_DATABASE_URL"),
+    ap.add_argument("--database-url", metavar="URL", default=os.environ.get("IMPORT_DATABASE_URL"),
                     help="Postgres URL (default: $IMPORT_DATABASE_URL; DATABASE_URL and .env are never read)")
     args = ap.parse_args(argv)
 
