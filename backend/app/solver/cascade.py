@@ -55,7 +55,7 @@ def current_term_label(declared_term: str | None = None, today: date | None = No
     season. Before onboarding sets it (current_term is nullable and
     starts null), this falls back to whatever season it actually is.
     """
-    today = today or date.today()  # noqa: DTZ011 — local calendar term, not tz-sensitive date math
+    today = today or date.today()
     wall_clock_season = "Fall" if 8 <= today.month <= 12 else "Spring"
     season = declared_term.capitalize() if declared_term else wall_clock_season
     return f"{season} {today.year}"
