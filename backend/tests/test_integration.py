@@ -15,7 +15,9 @@ secret is configured), rather than failing the whole suite.
 """
 
 import logging
+import uuid
 from collections.abc import Coroutine
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -45,7 +47,15 @@ MATH_PROGRAM_ID = "aaaaaaaa-0000-0000-0000-000000000002"
 CS110_ID = "bbbbbbbb-0000-0000-0000-000000000001"
 CS210_ID = "bbbbbbbb-0000-0000-0000-000000000002"
 THEO101_ID = "bbbbbbbb-0000-0000-0000-000000000006"
-TEST_EMAIL = "koala-integration-test@oru.edu"
+# Unique per test run (per process): parallel runs — e.g. several agents
+# or CI jobs sharing one Supabase project — must never see or delete each
+# other's user. Teardown deletes only the user this run created (by id).
+TEST_EMAIL_PREFIX = "koala-integration-test-"
+TEST_EMAIL_DOMAIN = "@oru.edu"
+TEST_EMAIL = f"{TEST_EMAIL_PREFIX}{uuid.uuid4().hex[:12]}{TEST_EMAIL_DOMAIN}"
+# Only users older than this are swept as leftovers from crashed runs, so
+# a sweep can never touch a concurrent run's still-live user.
+STALE_TEST_USER_AGE = timedelta(hours=1)
 TEST_PASSWORD = "koala-test-password-CHANGE-1234!"
 
 _admin_headers = {
@@ -56,8 +66,7 @@ _admin_headers = {
 
 async def _create_test_user() -> str:
     async with httpx.AsyncClient(base_url=settings.supabase_url) as client:
-        # In case a previous failed run left the user behind.
-        await _delete_test_user_by_email(client)
+        await _sweep_stale_test_users(client)
 
         res = await client.post(
             "/auth/v1/admin/users",
@@ -72,15 +81,51 @@ async def _create_test_user() -> str:
         return res.json()["id"]
 
 
-async def _delete_test_user_by_email(client: httpx.AsyncClient) -> None:
-    res = await client.get(
-        "/auth/v1/admin/users", headers=_admin_headers, params={"email": TEST_EMAIL}
-    )
-    if res.status_code != 200:
-        return
-    for user in res.json().get("users", []):
-        if user["email"] == TEST_EMAIL:
-            await client.delete(f"/auth/v1/admin/users/{user['id']}", headers=_admin_headers)
+def _is_stale_test_user(user: dict[str, Any], now: datetime) -> bool:
+    """
+    True only for a test-prefixed user older than STALE_TEST_USER_AGE.
+    Anything else — including a different prefix, or a recent user that
+    may belong to a concurrent run — is never touched.
+    """
+    email = user.get("email") or ""
+    if not (email.startswith(TEST_EMAIL_PREFIX) and email.endswith(TEST_EMAIL_DOMAIN)):
+        return False
+    created_at = datetime.fromisoformat(user["created_at"])
+    return now - created_at > STALE_TEST_USER_AGE
+
+
+async def _sweep_stale_test_users(client: httpx.AsyncClient) -> None:
+    """
+    Removes leftovers from crashed runs. Deletes by prefix + age, never by
+    exact email. Failing to list users raises (a broken sweep should be
+    visible); a single failed delete is logged loudly and the sweep
+    carries on, since it must not block this run's own user creation.
+    """
+    now = datetime.now(UTC)
+    page, per_page = 1, 200
+    while True:
+        res = await client.get(
+            "/auth/v1/admin/users",
+            headers=_admin_headers,
+            params={"page": page, "per_page": per_page},
+        )
+        res.raise_for_status()
+        users = res.json().get("users", [])
+        for user in users:
+            if not _is_stale_test_user(user, now):
+                continue
+            delete_res = await client.delete(
+                f"/auth/v1/admin/users/{user['id']}", headers=_admin_headers
+            )
+            if delete_res.status_code >= 400:
+                logger.error(
+                    "Stale test user sweep: failed to delete %s (HTTP %s)",
+                    user["id"],
+                    delete_res.status_code,
+                )
+        if len(users) < per_page:
+            return
+        page += 1
 
 
 async def _delete_test_user(user_id: str) -> None:

@@ -32,3 +32,6 @@ frontend/.agents/
 # Unexplained browser-save artifact, not project content
 migration_001_nullable_onboarding_fields.sql.html
 migration_001_nullable_onboarding_fields.sql_files/
+
+# Agent run reports (local only, never committed)
+.agent-reports/
