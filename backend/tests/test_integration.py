@@ -246,6 +246,13 @@ async def test_optimize_get_and_override_end_to_end(test_user):
             assert standing_res.json()["class_standing"] == "freshman"
             assert standing_res.json()["current_term"] == "fall"
 
+            # Onboarding Back re-hydration source for step 2: a fresh GET
+            # (not the PATCH's own echo) must return what was saved.
+            profile_res = await api.get("/students/me", headers=headers)
+            assert profile_res.status_code == 200
+            assert profile_res.json()["class_standing"] == "freshman"
+            assert profile_res.json()["current_term"] == "fall"
+
             # Catalog reads: generic, not student-specific, but confirm
             # they actually return the real seeded catalog through the
             # real endpoints.

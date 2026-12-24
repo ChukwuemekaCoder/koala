@@ -11,7 +11,11 @@ import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingSte
 interface CourseHistoryStepProps {
   accessToken: string;
   onComplete: () => void;
-  onBack: () => void;
+  // Unsaved tag edits are handed back on Back so they survive a
+  // Back -> forward round trip within onboarding (step 3 only persists
+  // on Finish; the other steps persist on Continue).
+  onBack: (draftStatuses: Record<string, ProgressStatus>) => void;
+  draftStatuses: Record<string, ProgressStatus> | null;
 }
 
 const CATEGORY_FILTERS: { value: "all" | CourseHistoryEntry["category"]; label: string }[] = [
@@ -27,7 +31,12 @@ const CATEGORY_HEADINGS: Record<CourseHistoryEntry["category"], string> = {
   gen_ed: "Gen-ed",
 };
 
-export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHistoryStepProps) {
+export function CourseHistoryStep({
+  accessToken,
+  onComplete,
+  onBack,
+  draftStatuses,
+}: CourseHistoryStepProps) {
   const [courses, setCourses] = useState<CourseHistoryEntry[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ProgressStatus>>({});
   const [categoryFilter, setCategoryFilter] =
@@ -47,9 +56,13 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
       .then((res) => {
         if (cancelled) return;
         setCourses(res.courses);
-        setStatuses(
-          Object.fromEntries(res.courses.map((c) => [c.course_id, c.status])),
+        // Saved server state first, then any unsaved edits made before a
+        // Back navigation on top of it.
+        const saved = Object.fromEntries(res.courses.map((c) => [c.course_id, c.status]));
+        const draft = Object.fromEntries(
+          Object.entries(draftStatuses ?? {}).filter(([id]) => id in saved),
         );
+        setStatuses({ ...saved, ...draft });
       })
       .catch(() => {
         if (!cancelled) {
@@ -62,6 +75,8 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
     return () => {
       cancelled = true;
     };
+    // draftStatuses is read once per mount/retry on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken, loadAttempt]);
 
   function toggleStatus(courseId: string, tag: "done" | "in_progress") {
@@ -110,7 +125,7 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
 
   return (
     <div>
-      <OnboardingStepHeader step={3} onBack={onBack} />
+      <OnboardingStepHeader step={3} onBack={loading || loadError ? () => onBack(draftStatuses ?? {}) : () => onBack(statuses)} />
       {loading ? (
         <OnboardingStepSkeleton rows={6} />
       ) : loadError ? (
