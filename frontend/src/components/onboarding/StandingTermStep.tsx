@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStudentProfile, updateStandingTerm } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface StandingTermStepProps {
   accessToken: string;
@@ -26,16 +27,31 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
     getStudentProfile(accessToken)
       .then((profile) => {
+        if (cancelled) return;
         setClassStanding(profile.class_standing);
         setCurrentTerm(profile.current_term);
       })
-      .catch(() => setError("Couldn't load your previous selection — try refreshing."))
-      .finally(() => setLoading(false));
-  }, [accessToken]);
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("Couldn't load your previous selection — try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, loadAttempt]);
 
   async function handleContinue() {
     if (!classStanding || !currentTerm) return;
@@ -57,6 +73,15 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
   return (
     <div>
       <OnboardingStepHeader step={2} onBack={onBack} />
+      {loading ? (
+        <OnboardingStepSkeleton rows={2} />
+      ) : loadError ? (
+        <OnboardingStepLoadError
+          message={loadError}
+          onRetry={() => setLoadAttempt((n) => n + 1)}
+        />
+      ) : (
+        <>
       <h1 className="onboarding-heading">Where you're at</h1>
       <p className="onboarding-subtext">
         This tells the engine where to start building your schedule from.
@@ -74,7 +99,6 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
               }`}
               onClick={() => setClassStanding(option.value)}
               aria-pressed={classStanding === option.value}
-              disabled={loading}
             >
               {option.label}
             </button>
@@ -94,7 +118,6 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
               }`}
               onClick={() => setCurrentTerm(option.value)}
               aria-pressed={currentTerm === option.value}
-              disabled={loading}
             >
               {option.label}
             </button>
@@ -109,11 +132,13 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
           type="button"
           className="btn-primary"
           onClick={handleContinue}
-          disabled={!classStanding || !currentTerm || saving || loading}
+          disabled={!classStanding || !currentTerm || saving}
         >
           {saving ? "Saving…" : "Continue"}
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   type Program,
 } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface ProgramSelectStepProps {
   accessToken: string;
@@ -20,10 +21,16 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
     Promise.all([getPrograms(accessToken), getDeclaredPrograms(accessToken)])
       .then(([catalogRes, declaredRes]) => {
+        if (cancelled) return;
         setPrograms(catalogRes.programs);
 
         // Re-hydration for Back navigation: split what's already declared
@@ -48,9 +55,18 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
         );
         setSelectedIds(explicitIds);
       })
-      .catch(() => setError("Couldn't load the program list — try refreshing."))
-      .finally(() => setLoading(false));
-  }, [accessToken]);
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("Couldn't load your majors and minors — try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, loadAttempt]);
 
   const selectedMajorIds = useMemo(
     () =>
@@ -123,6 +139,15 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
   return (
     <div>
       <OnboardingStepHeader step={1} />
+      {loading ? (
+        <OnboardingStepSkeleton rows={4} />
+      ) : loadError ? (
+        <OnboardingStepLoadError
+          message={loadError}
+          onRetry={() => setLoadAttempt((n) => n + 1)}
+        />
+      ) : (
+        <>
       <h1 className="onboarding-heading">Your majors and minors</h1>
       <p className="onboarding-subtext">
         Search to add each program you're declared in. We'll add any minor your
@@ -168,7 +193,6 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
           placeholder="Search majors and minors…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          disabled={loading}
         />
         {results.length > 0 && (
           <div className="search-results">
@@ -213,11 +237,13 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
           type="button"
           className="btn-primary"
           onClick={handleContinue}
-          disabled={!hasSelection || saving || loading}
+          disabled={!hasSelection || saving}
         >
           {saving ? "Saving…" : "Continue"}
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 }

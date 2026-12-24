@@ -6,11 +6,16 @@ import {
   type ProgressStatus,
 } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface CourseHistoryStepProps {
   accessToken: string;
   onComplete: () => void;
-  onBack: () => void;
+  // Unsaved tag edits are handed back on Back so they survive a
+  // Back -> forward round trip within onboarding (step 3 only persists
+  // on Finish; the other steps persist on Continue).
+  onBack: (draftStatuses: Record<string, ProgressStatus>) => void;
+  draftStatuses: Record<string, ProgressStatus> | null;
 }
 
 const CATEGORY_FILTERS: { value: "all" | CourseHistoryEntry["category"]; label: string }[] = [
@@ -26,7 +31,12 @@ const CATEGORY_HEADINGS: Record<CourseHistoryEntry["category"], string> = {
   gen_ed: "Gen-ed",
 };
 
-export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHistoryStepProps) {
+export function CourseHistoryStep({
+  accessToken,
+  onComplete,
+  onBack,
+  draftStatuses,
+}: CourseHistoryStepProps) {
   const [courses, setCourses] = useState<CourseHistoryEntry[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ProgressStatus>>({});
   const [categoryFilter, setCategoryFilter] =
@@ -35,18 +45,39 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
     getCourseHistory(accessToken)
       .then((res) => {
+        if (cancelled) return;
         setCourses(res.courses);
-        setStatuses(
-          Object.fromEntries(res.courses.map((c) => [c.course_id, c.status])),
+        // Saved server state first, then any unsaved edits made before a
+        // Back navigation on top of it.
+        const saved = Object.fromEntries(res.courses.map((c) => [c.course_id, c.status]));
+        const draft = Object.fromEntries(
+          Object.entries(draftStatuses ?? {}).filter(([id]) => id in saved),
         );
+        setStatuses({ ...saved, ...draft });
       })
-      .catch(() => setError("Couldn't load your course list — try refreshing."))
-      .finally(() => setLoading(false));
-  }, [accessToken]);
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("Couldn't load your course list — try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // draftStatuses is read once per mount/retry on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, loadAttempt]);
 
   function toggleStatus(courseId: string, tag: "done" | "in_progress") {
     setStatuses((prev) => ({
@@ -94,7 +125,16 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
 
   return (
     <div>
-      <OnboardingStepHeader step={3} onBack={onBack} />
+      <OnboardingStepHeader step={3} onBack={loading || loadError ? () => onBack(draftStatuses ?? {}) : () => onBack(statuses)} />
+      {loading ? (
+        <OnboardingStepSkeleton rows={6} />
+      ) : loadError ? (
+        <OnboardingStepLoadError
+          message={loadError}
+          onRetry={() => setLoadAttempt((n) => n + 1)}
+        />
+      ) : (
+        <>
       <h1 className="onboarding-heading">Your course history</h1>
       <p className="onboarding-subtext">
         Tag anything you've already done or are currently taking. Everything else
@@ -123,7 +163,6 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
           placeholder="Search courses…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          disabled={loading}
         />
       </div>
 
@@ -187,11 +226,13 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
           type="button"
           className="btn-primary"
           onClick={handleComplete}
-          disabled={saving || loading}
+          disabled={saving}
         >
           {saving ? "Generating your schedule…" : "Finish"}
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 }

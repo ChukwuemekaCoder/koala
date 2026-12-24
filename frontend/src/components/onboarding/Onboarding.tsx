@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { optimizeSchedule } from "../../lib/api";
+import { optimizeSchedule, type ProgressStatus } from "../../lib/api";
 import { ProgramSelectStep } from "./ProgramSelectStep";
 import { StandingTermStep } from "./StandingTermStep";
 import { CourseHistoryStep } from "./CourseHistoryStep";
@@ -12,6 +12,7 @@ interface OnboardingProps {
 export function Onboarding({ accessToken, onComplete }: OnboardingProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [finishing, setFinishing] = useState(false);
+  const [courseDraft, setCourseDraft] = useState<Record<string, ProgressStatus> | null>(null);
 
   async function handleCourseHistoryDone() {
     setFinishing(true);
@@ -49,7 +50,11 @@ export function Onboarding({ accessToken, onComplete }: OnboardingProps) {
               <CourseHistoryStep
                 accessToken={accessToken}
                 onComplete={handleCourseHistoryDone}
-                onBack={() => setStep(2)}
+                draftStatuses={courseDraft}
+                onBack={(draft) => {
+                  setCourseDraft(draft);
+                  setStep(2);
+                }}
               />
             )}
           </>
