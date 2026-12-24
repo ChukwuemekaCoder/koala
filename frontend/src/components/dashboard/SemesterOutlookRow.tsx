@@ -21,7 +21,10 @@ export function SemesterOutlookRow({
 
         let statusLabel = "Planned";
         let pillClass = "pill";
-        if (semester.is_flagged) {
+        if (semester.feasible === false) {
+          statusLabel = "Unplanned";
+          pillClass = "pill pill--attention";
+        } else if (semester.is_flagged) {
           const count = semester.courses.length;
           statusLabel = `${count} flagged`;
           pillClass = "pill pill--attention";
