@@ -7,6 +7,7 @@ import {
   type Program,
 } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { useLatest } from "../../lib/useLatest";
 import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface ProgramSelectStepProps {
@@ -23,12 +24,15 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Load effect reads the freshest token but must not re-run (and discard
+  // unsaved edits) when the token rotates on a session refresh.
+  const tokenRef = useLatest(accessToken);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    Promise.all([getPrograms(accessToken), getDeclaredPrograms(accessToken)])
+    Promise.all([getPrograms(tokenRef.current), getDeclaredPrograms(tokenRef.current)])
       .then(([catalogRes, declaredRes]) => {
         if (cancelled) return;
         setPrograms(catalogRes.programs);
@@ -66,7 +70,7 @@ export function ProgramSelectStep({ accessToken, onContinue }: ProgramSelectStep
     return () => {
       cancelled = true;
     };
-  }, [accessToken, loadAttempt]);
+  }, [loadAttempt, tokenRef]);
 
   const selectedMajorIds = useMemo(
     () =>
