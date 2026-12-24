@@ -4,6 +4,11 @@ import { supabase } from "./supabaseClient";
 
 interface SessionContextValue {
   session: Session | null;
+  // Stable identity of the signed-in user. Unlike `session`, which gets a
+  // new object (and a new access token) on every auth event, this only
+  // changes on a real sign-in, sign-out or user switch. Key per-user state
+  // and fetches on this, never on `session`.
+  userId: string | null;
   loadingSession: boolean;
 }
 
@@ -28,8 +33,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => subscription.subscription.unsubscribe();
   }, []);
 
+  const userId = session?.user.id ?? null;
+
   return (
-    <SessionContext.Provider value={{ session, loadingSession }}>
+    <SessionContext.Provider value={{ session, userId, loadingSession }}>
       {children}
     </SessionContext.Provider>
   );

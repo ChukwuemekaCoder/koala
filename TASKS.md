@@ -24,6 +24,7 @@ If a task conflicts with either, stop and report. Do not guess.
 2. T1, T2, T3 in parallel (one worktree each). Each gets a fresh reviewer.
 3. A human merges the PRs. CI must be green.
 4. T4 (docs-sync), alone, after all wave-1 PRs are merged.
+5. T5, alone, after T4. Same flow as T1: own worktree, draft PR, reviewer before ready.
 
 ---
 
@@ -117,6 +118,29 @@ indicator, notifications and the charts dashboard (document what exists, flag
 what doesn't), `GET /schedule/me/plan`, `/projection`, `/addable`,
 `section_label`, how to run the importer, and removal of the stale Back-button
 "known limitation" note if T1 merged. Output is one PR.
+
+## T5 — Onboarding survives a session refresh (follow-up, after T4)
+
+Found by the T1 reviewer: `OnboardingContext.tsx` resets `onboardingComplete` to
+null and refetches whenever the `session` object changes, and `SessionContext.tsx`
+sets a new session object on every auth event (token refresh, late
+`INITIAL_SESSION`). `RequireSession` then unmounts `<Onboarding>`, which resets
+the step to 1 and discards unsaved step-3 tags.
+
+- Find why a token refresh unmounts or remounts onboarding. Fix the cause, not
+  the symptom. Onboarding state (current step, unsaved step-3 tags) must survive
+  a session refresh.
+- Fix `OnboardingProvider` failing open to "onboarding complete" when the profile
+  fetch errors. It must show a retryable error (distinct from loading, per
+  DESIGN.md), never silently let the user through.
+- Add a test that simulates a session refresh mid-step-3 and asserts selections
+  persist. Commit it if the repo's tooling can run it in CI; otherwise say why not.
+- Do not edit CLAUDE.md or DESIGN.md. Put doc changes under "Docs notes" in the PR.
+
+Acceptance: the reviewer reproduces the old bug on `main` and shows it gone on
+the branch, with evidence. The bug showed up once in three runs, so the repro
+runs at least 5 times on each side, and the PR reports the counts. `pytest`,
+`ruff`, `npm run build` and lint are clean.
 
 ---
 

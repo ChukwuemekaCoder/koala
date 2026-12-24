@@ -6,6 +6,7 @@ import {
   type ProgressStatus,
 } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { useLatest } from "../../lib/useLatest";
 import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface CourseHistoryStepProps {
@@ -47,12 +48,15 @@ export function CourseHistoryStep({
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Load effect reads the freshest token but must not re-run (and discard
+  // unsaved edits) when the token rotates on a session refresh.
+  const tokenRef = useLatest(accessToken);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    getCourseHistory(accessToken)
+    getCourseHistory(tokenRef.current)
       .then((res) => {
         if (cancelled) return;
         setCourses(res.courses);
@@ -77,7 +81,7 @@ export function CourseHistoryStep({
     };
     // draftStatuses is read once per mount/retry on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken, loadAttempt]);
+  }, [loadAttempt, tokenRef]);
 
   function toggleStatus(courseId: string, tag: "done" | "in_progress") {
     setStatuses((prev) => ({

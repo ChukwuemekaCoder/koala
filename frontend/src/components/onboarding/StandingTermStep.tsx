@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStudentProfile, updateStandingTerm } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { useLatest } from "../../lib/useLatest";
 import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface StandingTermStepProps {
@@ -29,12 +30,15 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Load effect reads the freshest token but must not re-run (and discard
+  // unsaved edits) when the token rotates on a session refresh.
+  const tokenRef = useLatest(accessToken);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    getStudentProfile(accessToken)
+    getStudentProfile(tokenRef.current)
       .then((profile) => {
         if (cancelled) return;
         setClassStanding(profile.class_standing);
@@ -51,7 +55,7 @@ export function StandingTermStep({ accessToken, onContinue, onBack }: StandingTe
     return () => {
       cancelled = true;
     };
-  }, [accessToken, loadAttempt]);
+  }, [loadAttempt, tokenRef]);
 
   async function handleContinue() {
     if (!classStanding || !currentTerm) return;
