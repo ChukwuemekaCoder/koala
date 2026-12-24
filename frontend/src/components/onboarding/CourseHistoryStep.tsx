@@ -6,6 +6,7 @@ import {
   type ProgressStatus,
 } from "../../lib/api";
 import { OnboardingStepHeader } from "./OnboardingStepHeader";
+import { OnboardingStepLoadError, OnboardingStepSkeleton } from "./OnboardingStepLoadState";
 
 interface CourseHistoryStepProps {
   accessToken: string;
@@ -35,18 +36,33 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
     getCourseHistory(accessToken)
       .then((res) => {
+        if (cancelled) return;
         setCourses(res.courses);
         setStatuses(
           Object.fromEntries(res.courses.map((c) => [c.course_id, c.status])),
         );
       })
-      .catch(() => setError("Couldn't load your course list — try refreshing."))
-      .finally(() => setLoading(false));
-  }, [accessToken]);
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("Couldn't load your course list — try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, loadAttempt]);
 
   function toggleStatus(courseId: string, tag: "done" | "in_progress") {
     setStatuses((prev) => ({
@@ -95,6 +111,15 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
   return (
     <div>
       <OnboardingStepHeader step={3} onBack={onBack} />
+      {loading ? (
+        <OnboardingStepSkeleton rows={6} />
+      ) : loadError ? (
+        <OnboardingStepLoadError
+          message={loadError}
+          onRetry={() => setLoadAttempt((n) => n + 1)}
+        />
+      ) : (
+        <>
       <h1 className="onboarding-heading">Your course history</h1>
       <p className="onboarding-subtext">
         Tag anything you've already done or are currently taking. Everything else
@@ -123,7 +148,6 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
           placeholder="Search courses…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          disabled={loading}
         />
       </div>
 
@@ -187,11 +211,13 @@ export function CourseHistoryStep({ accessToken, onComplete, onBack }: CourseHis
           type="button"
           className="btn-primary"
           onClick={handleComplete}
-          disabled={saving || loading}
+          disabled={saving}
         >
           {saving ? "Generating your schedule…" : "Finish"}
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 }
