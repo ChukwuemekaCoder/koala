@@ -170,6 +170,9 @@ Restrained and purposeful — nothing decorative:
   ("Couldn't load your schedule") must only ever fire on an actual
   failed request, never during normal loading — these are two distinct
   states in the code and must not be conflated.
+  The onboarding steps use the same skeleton while they re-hydrate saved
+  selections (`OnboardingStepSkeleton`), with a separate retryable error
+  panel (`OnboardingStepLoadError`) on failure.
 
 - **Scroll reveals**: feature/testimonial cards fade + rise 12px over
   ~300ms as they enter viewport, staggered ~60ms per card in a row.
@@ -221,6 +224,16 @@ Built and locked during design (see chat history for full mockups):
    blocks, lock icons on manually-overridden courses, and a caption
    explaining why a semester is flagged.
 
+- **Empty and error states** (`EmptyState`): a card with a title, a
+  one-sentence reason and, where there is a next step, one button. Tone is
+  `calm` (neutral) or `attention`, which uses only the `--koala-attention`
+  family (`-bg`, `-text`); no second warning color. Used on the dashboard
+  for "No schedule yet" (no declared programs), "Nothing left to schedule",
+  and the attention banner "koala couldn't plan every remaining
+  requirement" with a "Rebuild your schedule" action. That banner reads
+  `graduated`/`feasible` from optimize/override responses only, so it shows
+  right after those calls and not after a page reload.
+
 - **Search-then-chip pattern**: for any multi-select from a large list
   (majors, minors, and likely course search in onboarding step 3) — a
   search input filters a live results dropdown; selecting a result adds
@@ -251,8 +264,19 @@ Built and locked during design (see chat history for full mockups):
 
 ## Known gaps — not yet designed
 
-- **Tutorial overlay**: dismissible walkthrough for new users — not
-  mocked.
+- **Notifications**: the header bell opens `/notifications`, which is a
+  placeholder ("Nothing here yet"). No notification design or data exists.
+- **Charts**: the dashboard has no charts; progress is shown by the
+  timeline and metric cards only. None are designed.
+
+## Built without a mock
+
+- **Tutorial overlay**: shipped as a dismissible modal on the dashboard
+  (`TutorialOverlay`), four slides with icon, headline, body, progress dots
+  and Skip / Next / "Got it". It appears when
+  `students.has_completed_tutorial` is false; dismissing calls
+  `PATCH /students/me` and, if that fails, it simply shows again next load.
+  It was never mocked, so treat the built version as unreviewed.
 
 ## Designed (see chat history for interactive prototypes)
 
