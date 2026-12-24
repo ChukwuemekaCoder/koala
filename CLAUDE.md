@@ -79,6 +79,35 @@ hand-typed catalog is worse than the script refusing to run.
   represented as two CSV rows under the same section_label. No seats
   column — see below.
 
+### Running the importer
+
+```
+python db/import_catalog.py <dir-with-the-five-csvs> --dry-run
+python db/import_catalog.py <dir> --database-url <url>   # or IMPORT_DATABASE_URL
+```
+
+- All five CSV files are required, each with a header row. `db/fixtures/`
+  holds a small example set.
+- `--dry-run` runs phase one (validation, pure Python, no database) and
+  writes nothing.
+- The database URL comes only from `--database-url` or `IMPORT_DATABASE_URL`.
+  The script does not read `DATABASE_URL` or any `.env`, and refuses Supabase
+  hostnames; writes are for a throwaway local database for now.
+- `days`: letters from `MTWRFSU` (R = Thursday, U = Sunday), normalised to
+  that order (`WMF` becomes `MWF`); invalid, duplicate, empty, lowercase or
+  whitespace-padded values fail. Times are 24-hour `HH:MM`, end after start.
+  `term` is `Fall YYYY` or `Spring YYYY` (Summer is rejected).
+  `credit_hours` is an integer 1-6, matching the schema.
+- `sections.section_label` exists via `migration_005_section_label.sql`
+  (nullable column plus a partial unique index on
+  `(course_id, term, section_label)`). A human applies the migration; agents
+  do not.
+- References resolve only within the CSVs in the same directory. Re-runs are
+  idempotent (programs upserted by `(name, type)`, courses by `code`,
+  sections by `(course, term, section_label)` with meetings replaced;
+  prerequisites and requirements insert-if-missing). Program names must be
+  unique across majors and minors.
+
 ## No seat capacity tracking
 
 `sections` intentionally has no `seats_total`/`seats_taken` — removed via
@@ -196,6 +225,13 @@ step 2 refetches `GET /students/me` for `class_standing`/`current_term`;
 step 3 already read real `student_progress` via `GET
 /students/me/course-history` on every mount. A student who navigates back
 and forth sees their real choices, not an empty step.
+
+While a step re-hydrates it shows a loading skeleton
+(`OnboardingStepSkeleton`); if the fetch fails it shows a distinct,
+retryable load error (`OnboardingStepLoadError`) — loading and error are
+separate states. Step 3's unsaved Done/In progress tag edits are kept in
+`Onboarding` component state across Back/forward; step 3 only persists to
+the server on Finish.
 
 ### 4. Main workpage
 Primary interaction is NOT manual course picking — the engine recommends a
@@ -452,8 +488,15 @@ get `auth.uid()` and load the matching `students` row.
   `class_standing`/`current_term` are nullable and NOT set here; see
   note below).
 - `GET /students/me` — profile + onboarding status.
+- `PATCH /students/me` — onboarding step 2 (`class_standing`,
+  `current_term`) and `has_completed_tutorial`; only provided fields change.
 - `POST /students/me/programs` — declare majors/minors (bulk, onboarding
   step 1).
+- `GET /students/me/programs` — currently declared programs (Back
+  re-hydration for step 1; empty list is valid).
+- `GET /students/me/course-history` — every course required by the declared
+  programs with category and current status (step 3; 422 if no programs
+  are declared).
 - `POST /students/me/progress` — bulk course status confirmation
   (onboarding step 3: done/in_progress/not_taken).
 - `PATCH /students/me/progress/{course_id}` — single-course status
@@ -482,8 +525,20 @@ is unambiguous where that would be fragile.
   (swap/add/remove a course). This is re-solve cascade entry point A
   (blast-radius walk + targeted re-solve).
 - `GET /schedule/me?term=` — current committed plan for a given term.
+- `GET /schedule/me/plan` — every persisted semester at once (term,
+  `is_flagged`, `flag_reason`, courses, `total_credits`), ordered by term.
+  Not cached. Feeds the dashboard's outlook row. Does not return
+  `graduated`/`feasible`; those come only from the `optimize`/`override`
+  responses.
+- `GET /schedule/me/addable?term=` — course+section candidates that can be
+  added to a term via the override add path; powers the "Add a course"
+  modal. `term` is required (400 otherwise). An empty list is a valid
+  response.
 - `GET /schedule/me/projection` — graduation date estimate + credit
-  hour summary (taken/in-progress/remaining).
+  hour summary: `credits_taken`, `credits_in_progress`,
+  `credits_remaining`, `degree_percent`, `projected_graduation`
+  (`null` until a plan exists; derived from the last planned term, December
+  for Fall, May for Spring). Reads persisted state; does not run the solver.
 
 ## Auth: restrict signups to ORU email
 
@@ -519,6 +574,23 @@ Enable RLS on every table. Two policy patterns:
 See `rls_policies.sql` in this repo for the actual policy statements.
 
 ## Frontend structure
+
+Routing (`frontend/src/routes/AnimatedRoutes.tsx`, guards in
+`frontend/src/lib/guards.tsx`): `/` and `/auth` redirect a signed-in user to
+`/dashboard` (or `/onboarding` if not onboarded). `/onboarding`,
+`/dashboard` and `/notifications` require a session (else `/auth`);
+`/dashboard` and `/notifications` also require onboarding complete (else
+`/onboarding`), and `/onboarding` bounces to `/dashboard` once complete.
+Unknown paths redirect to `/`. Onboarding status comes from
+`GET /students/me` via `OnboardingProvider`. `/notifications` is a
+placeholder page ("Nothing here yet"); there are no notifications backend or
+data. The dashboard has no charts; progress is shown by `MetricCards`, the
+`SemesterTimeline` and the credit/degree-percent figures.
+
+Empty and error states: the dashboard shows distinct states for "no declared
+programs", "nothing left to schedule" and "couldn't plan every remaining
+requirement". The last appears only right after an optimize/override
+response (the only source of `graduated`/`feasible`), not after a reload.
 
 List view and calendar-grid view are not competing choices — they answer
 different questions and are both used:
