@@ -1,4 +1,5 @@
 import { IconLock } from "@tabler/icons-react";
+import { EmptyState } from "./EmptyState";
 import type { Semester, ScheduleCourse } from "../../lib/api";
 
 const DAYS = ["M", "T", "W", "R", "F"] as const;
@@ -36,7 +37,16 @@ export function SemesterCalendarGrid({ semester, onCourseClick }: SemesterCalend
   if (semester.courses.length === 0) {
     return (
       <div className="calendar-grid-wrap">
-        <p className="calendar-grid-empty">No courses planned for this semester yet.</p>
+        {semester.feasible === false ? (
+          <EmptyState tone="attention" title={`Nothing planned for ${semester.term}`}>
+            No valid set of courses fits this semester with the requirements and
+            prerequisites still open. Use Add a course to pick one yourself.
+          </EmptyState>
+        ) : (
+          <EmptyState title={`Nothing planned for ${semester.term}`}>
+            This semester has no courses yet. Use Add a course to start it.
+          </EmptyState>
+        )}
       </div>
     );
   }

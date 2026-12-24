@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconX } from "@tabler/icons-react";
-import { getAddableCourses, overrideSchedule, type ScheduleCourse } from "../../lib/api";
+import { getAddableCourses, overrideSchedule, type ScheduleCourse, type Semester } from "../../lib/api";
 import { formatMeetings } from "../../lib/format";
 
 const MAX_CREDITS = 18;
@@ -23,7 +23,7 @@ interface AddCourseModalProps {
   term: string;
   semesterTotalCredits: number;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (result: { graduated: boolean; semesters: Semester[] }) => void;
 }
 
 export function AddCourseModal({
@@ -76,8 +76,11 @@ export function AddCourseModal({
     setSaving(true);
     setError(null);
     try {
-      await overrideSchedule(accessToken, { term, add_section_id: selectedSectionId });
-      onSaved();
+      const result = await overrideSchedule(accessToken, {
+        term,
+        add_section_id: selectedSectionId,
+      });
+      onSaved(result);
     } catch {
       setError("Couldn't add that course — try again.");
     } finally {
@@ -130,11 +133,11 @@ export function AddCourseModal({
         </div>
 
         {loading ? (
-          <p className="onboarding-subtext">Loading available courses…</p>
+          <p className="empty-note">Loading available courses…</p>
         ) : filtered.length === 0 ? (
-          <p className="onboarding-subtext">
+          <p className="empty-note">
             {courses.length === 0
-              ? "Nothing left to add — every remaining course is already in your plan."
+              ? "This semester's already full — nothing left to add."
               : "No courses match that search."}
           </p>
         ) : (

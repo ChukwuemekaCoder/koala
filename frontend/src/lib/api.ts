@@ -1,5 +1,14 @@
 const apiUrl = import.meta.env.VITE_API_URL;
 
+export class ApiError extends Error {
+  status: number;
+  constructor(path: string, status: number) {
+    super(`Request to ${path} failed (${status})`);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function apiFetch<T>(
   path: string,
   accessToken: string,
@@ -14,7 +23,7 @@ async function apiFetch<T>(
     },
   });
   if (!res.ok) {
-    throw new Error(`Request to ${path} failed (${res.status})`);
+    throw new ApiError(path, res.status);
   }
   return res.json();
 }

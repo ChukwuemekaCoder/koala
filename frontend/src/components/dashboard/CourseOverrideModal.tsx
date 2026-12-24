@@ -5,6 +5,7 @@ import {
   overrideSchedule,
   type CourseSection,
   type ScheduleCourse,
+  type Semester,
 } from "../../lib/api";
 import { formatMeetings } from "../../lib/format";
 
@@ -16,7 +17,7 @@ interface CourseOverrideModalProps {
   course: ScheduleCourse;
   semesterTotalCredits: number;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (result: { graduated: boolean; semesters: Semester[] }) => void;
 }
 
 export function CourseOverrideModal({
@@ -56,16 +57,17 @@ export function CourseOverrideModal({
     setSaving(true);
     setError(null);
     try {
+      let result;
       if (removing) {
-        await overrideSchedule(accessToken, { term, remove_course_id: course.course_id });
+        result = await overrideSchedule(accessToken, { term, remove_course_id: course.course_id });
       } else {
-        await overrideSchedule(accessToken, {
+        result = await overrideSchedule(accessToken, {
           term,
           remove_course_id: course.course_id,
           add_section_id: selection,
         });
       }
-      onSaved();
+      onSaved(result);
     } catch {
       setError("Couldn't save that change — try again.");
     } finally {
