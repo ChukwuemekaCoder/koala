@@ -1,5 +1,7 @@
 # ORU Scheduling Engine — Project Spec
 
+*After each stage, run the reviewer, then docs-sync, before reporting done.*
+
 ## Scope: undergraduate students only
 
 koala v1 is scoped to undergraduate ORU students only. `students.class_standing`
