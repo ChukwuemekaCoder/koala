@@ -1,0 +1,4 @@
+name,type,department,required_by_program_name
+Computer Science,major,Computer Science,
+Mathematics,minor,Mathematics,Computer Science
+Studio Art,minor,Art,

@@ -1,0 +1,9 @@
+code,title,credit_hours,offering_frequency,department
+CSC150,Intro to Programming,3,every_semester,Computer Science
+CSC151,Intermediate Programming,3,every_semester,Computer Science
+CSC255,Data Structures,4,annual,Computer Science
+CSC300,Algorithms,3,biennial,Computer Science
+MAT121,Calculus I,4,every_semester,Mathematics
+MAT122,Calculus II,4,every_semester,Mathematics
+ART100,Drawing Fundamentals,3,annual,Art
+THE101,Intro to Christian Theology,3,every_semester,Theology

@@ -1839,4 +1839,52 @@ input {
   height: 44px;
   margin-bottom: 10px;
   border-radius: 10px;
+/* --- Empty and error states (T3) --- */
+
+.empty-state {
+  border-radius: 12px;
+  padding: 20px 24px;
+  margin: 0 0 16px;
+  background: var(--koala-surface);
+  color: var(--koala-ink);
+  border: 1px solid var(--koala-border);
+}
+
+.empty-state--attention {
+  background: var(--koala-attention-bg);
+  border-color: var(--koala-attention);
+}
+
+.empty-state-title {
+  font-family: "Fraunces", serif;
+  font-weight: 500;
+  font-size: 18px;
+  color: var(--koala-ink);
+  margin: 0 0 6px;
+}
+
+.empty-state--attention .empty-state-title {
+  color: var(--koala-attention-text);
+}
+
+.empty-state-body {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--koala-muted);
+  margin: 0;
+}
+
+.empty-state--attention .empty-state-body,
+.empty-state-error {
+  color: var(--koala-attention-text);
+}
+
+.empty-state-action {
+  margin-top: 14px;
+}
+
+.empty-note {
+  font-size: 14px;
+  color: var(--koala-muted);
+  margin: 16px 0 0;
 }

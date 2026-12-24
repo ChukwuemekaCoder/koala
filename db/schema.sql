@@ -87,8 +87,16 @@ create table degree_requirements (
 create table sections (
     id uuid primary key default gen_random_uuid(),
     course_id uuid not null references courses(id) on delete cascade,
-    term text not null                      -- e.g. 'Fall 2027'
+    term text not null,                     -- e.g. 'Fall 2027'
+    -- Natural key within (course, term), e.g. '01'. Nullable so rows made
+    -- without one (seed_test_catalog.sql) stay valid; db/import_catalog.py
+    -- always sets it. See migration_005_section_label.sql.
+    section_label text
 );
+
+create unique index uq_sections_course_term_label
+    on sections (course_id, term, section_label)
+    where section_label is not null;
 
 -- One row per distinct meeting pattern for a section. A section with
 -- one meeting time (the common case) has exactly one row here; a

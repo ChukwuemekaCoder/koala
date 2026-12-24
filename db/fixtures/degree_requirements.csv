@@ -1,0 +1,10 @@
+program_name,course_code,category
+Computer Science,CSC150,major_core
+Computer Science,CSC151,major_core
+Computer Science,CSC255,major_core
+Computer Science,CSC300,major_elective
+Computer Science,MAT121,major_core
+Computer Science,THE101,gen_ed
+Mathematics,MAT121,minor
+Mathematics,MAT122,minor
+Studio Art,ART100,minor

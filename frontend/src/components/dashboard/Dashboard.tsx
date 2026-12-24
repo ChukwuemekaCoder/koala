@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  ApiError,
   getFullPlan,
   getProjection,
   getStudentProfile,
@@ -18,6 +19,33 @@ import { CourseOverrideModal } from "./CourseOverrideModal";
 import { AddCourseModal } from "./AddCourseModal";
 import { DashboardSkeleton } from "./DashboardSkeleton";
 import { TutorialOverlay } from "./TutorialOverlay";
+import { EmptyState } from "./EmptyState";
+
+// What the solver told us when it could not plan every remaining requirement.
+// Only POST /schedule/optimize and /schedule/override report this (the
+// `graduated` flag); GET /schedule/me/plan does not.
+type PlanIssue = { kind: "cap" } | { kind: "stuck"; term: string };
+
+// Reasons the dashboard has no plan to show, as opposed to a failed request.
+type NoPlanReason = "needs_programs" | "nothing_to_plan";
+
+function derivePlanIssue(result: { graduated: boolean; semesters: Semester[] }): PlanIssue | null {
+  if (result.graduated) return null;
+  const last = result.semesters[result.semesters.length - 1];
+  if (last && last.feasible === false) return { kind: "stuck", term: last.term };
+  return { kind: "cap" };
+}
+
+function unplannedSemester(term: string): Semester {
+  return {
+    term,
+    total_credits: 0,
+    is_flagged: false,
+    flag_reason: null,
+    courses: [],
+    feasible: false,
+  };
+}
 
 interface DashboardProps {
   accessToken: string;
@@ -36,15 +64,62 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
   const [addCourseOpen, setAddCourseOpen] = useState(false);
   const [showSwapHint, setShowSwapHint] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [noPlanReason, setNoPlanReason] = useState<NoPlanReason | null>(null);
+  const [planIssue, setPlanIssue] = useState<PlanIssue | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [rebuildError, setRebuildError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const refreshPlan = useCallback(async () => {
-    const [plan, proj] = await Promise.all([
-      getFullPlan(accessToken),
-      getProjection(accessToken),
-    ]);
-    setSemesters(plan.semesters);
-    setProjection(proj);
-  }, [accessToken]);
+  const refreshPlan = useCallback(
+    async (issue: PlanIssue | null) => {
+      const [plan, proj] = await Promise.all([
+        getFullPlan(accessToken),
+        getProjection(accessToken),
+      ]);
+      // An unplannable semester has no persisted rows, so GET /schedule/me/plan
+      // omits it. Keep it visible so the student can see where planning stopped.
+      const planned = plan.semesters;
+      const withStuck =
+        issue?.kind === "stuck" && !planned.some((s) => s.term === issue.term)
+          ? [...planned, unplannedSemester(issue.term)]
+          : planned;
+      setSemesters(withStuck);
+      setProjection(proj);
+      setPlanIssue(issue);
+    },
+    [accessToken],
+  );
+
+  async function handleEdited(result: { graduated: boolean; semesters: Semester[] }) {
+    try {
+      await refreshPlan(derivePlanIssue(result));
+    } catch {
+      setError("Couldn't load your schedule — try refreshing the page.");
+    }
+  }
+
+  async function handleRebuild() {
+    setRebuilding(true);
+    setRebuildError(null);
+    try {
+      const result = await optimizeSchedule(accessToken);
+      const proj = await getProjection(accessToken);
+      setSemesters(result.semesters);
+      setProjection(proj);
+      setPlanIssue(derivePlanIssue(result));
+      setExpandedTerm(result.semesters[0]?.term ?? null);
+    } catch {
+      setRebuildError("Couldn't rebuild your schedule — try again.");
+    } finally {
+      setRebuilding(false);
+    }
+  }
+
+  function handleCheckAgain() {
+    setError(null);
+    setLoading(true);
+    setReloadKey((k) => k + 1);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -57,9 +132,22 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
         ]);
 
         let planSemesters = plan.semesters;
+        let reason: NoPlanReason | null = null;
+        let issue: PlanIssue | null = null;
         if (planSemesters.length === 0) {
-          const optimized = await optimizeSchedule(accessToken);
-          planSemesters = optimized.semesters;
+          try {
+            const optimized = await optimizeSchedule(accessToken);
+            planSemesters = optimized.semesters;
+            issue = derivePlanIssue(optimized);
+            if (planSemesters.length === 0) reason = "nothing_to_plan";
+          } catch (err) {
+            // 422 means no declared programs: an empty state, not a failure.
+            if (err instanceof ApiError && err.status === 422) {
+              reason = "needs_programs";
+            } else {
+              throw err;
+            }
+          }
         }
 
         const proj = await getProjection(accessToken);
@@ -68,6 +156,9 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
         setProfile(studentProfile);
         setSemesters(planSemesters);
         setProjection(proj);
+        setNoPlanReason(reason);
+        setPlanIssue(issue);
+        setError(null);
         setExpandedTerm(planSemesters[0]?.term ?? null);
         setShowTutorial(!studentProfile.has_completed_tutorial);
       } catch {
@@ -83,7 +174,7 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
     return () => {
       cancelled = true;
     };
-  }, [accessToken]);
+  }, [accessToken, reloadKey]);
 
   if (loading) {
     return <DashboardSkeleton />;
@@ -123,10 +214,24 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
         <div className="dashboard-timeline-wrap">
           {timelineNodes.length > 0 ? (
             <SemesterTimeline semesters={timelineNodes} />
+          ) : noPlanReason === "needs_programs" ? (
+            <EmptyState
+              title="No schedule yet"
+              actionLabel="Check again"
+              onAction={handleCheckAgain}
+            >
+              koala builds your schedule from your declared majors and minors, and your
+              account doesn't have one yet. Once you've declared at least one, check again.
+            </EmptyState>
           ) : (
-            <p className="calendar-grid-empty">
-              No schedule yet — declare your majors and minors to get started.
-            </p>
+            <EmptyState
+              title="Nothing left to schedule"
+              actionLabel="Check again"
+              onAction={handleCheckAgain}
+            >
+              Every course your programs require is marked done or in progress. If that
+              looks wrong, correct your course history, then check again.
+            </EmptyState>
           )}
         </div>
 
@@ -134,6 +239,22 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
 
         {semesters.length > 0 && (
           <>
+            {planIssue && (
+              <EmptyState
+                tone="attention"
+                title="koala couldn't plan every remaining requirement"
+                actionLabel={rebuilding ? "Rebuilding…" : "Rebuild your schedule"}
+                onAction={handleRebuild}
+                actionDisabled={rebuilding}
+              >
+                {planIssue.kind === "stuck"
+                  ? `No valid set of courses fits ${planIssue.term} with the requirements and prerequisites still open, so planning stopped there. Add a course to that semester or change an earlier one, then rebuild.`
+                  : "Your plan reaches the 16-semester limit with requirements still unplanned. Check your course history for courses you've already taken, then rebuild."}
+                {rebuildError && (
+                  <span className="empty-state-error"> {rebuildError}</span>
+                )}
+              </EmptyState>
+            )}
             <h2 className="dashboard-section-heading">Your semesters</h2>
             <SemesterOutlookRow
               semesters={semesters}
@@ -188,9 +309,9 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
           course={overrideCourse}
           semesterTotalCredits={expandedSemester.total_credits}
           onClose={() => setOverrideCourse(null)}
-          onSaved={() => {
+          onSaved={(result) => {
             setOverrideCourse(null);
-            refreshPlan();
+            handleEdited(result);
           }}
         />
       )}
@@ -201,9 +322,9 @@ export function Dashboard({ accessToken, onSignOut, onNotificationsClick }: Dash
           term={expandedSemester.term}
           semesterTotalCredits={expandedSemester.total_credits}
           onClose={() => setAddCourseOpen(false)}
-          onSaved={() => {
+          onSaved={(result) => {
             setAddCourseOpen(false);
-            refreshPlan();
+            handleEdited(result);
           }}
         />
       )}
